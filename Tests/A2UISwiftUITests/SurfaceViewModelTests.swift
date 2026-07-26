@@ -57,16 +57,16 @@ struct SurfaceViewModelCreateTests {
         #expect(vm.surface.id != "")
     }
 
-    @Test("handles createSurface with theme — a2uiStyle updated")
-    func createSurfaceWithTheme() throws {
+    @Test("handles createSurface with surfaceProperties — a2uiStyle updated")
+    func createSurfaceWithSurfaceProperties() throws {
         let vm = makeViewModel()
         let msg = A2uiMessage.createSurface(CreateSurfacePayload(
             surfaceId: "s1",
             catalogId: "test-catalog",
-            theme: .dictionary(["primaryColor": .string("#FF0000")])
+            surfaceProperties: .dictionary(["primaryColor": .string("#FF0000")])
         ))
         try vm.processMessage(msg)
-        // After processing a theme, a2uiStyle should be non-default
+        // After processing surfaceProperties, a2uiStyle should be non-default
         // (exact colour assertion not needed — just verifies no crash)
         _ = vm.a2uiStyle
     }

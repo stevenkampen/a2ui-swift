@@ -109,6 +109,13 @@ public final class SurfaceViewModel {
             try handleUpdateDataModel(payload)
         case .deleteSurface:
             handleDeleteSurface()
+        case .callFunction, .actionResponse:
+            // v1.0 RPC messages are group/transport-level: they are owned by
+            // `MessageProcessor` (which holds the `SurfaceGroupModel` and the
+            // client function registry). A per-surface SwiftUI view model has
+            // no role in server-initiated calls or action responses, so it
+            // ignores them here. End-to-end RPC wiring lives in MessageProcessor.
+            break
         }
     }
 
