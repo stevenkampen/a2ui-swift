@@ -106,7 +106,7 @@ private func collectAdapter(
 
 /// A minimal valid `createSurface` JSON — always a legal A2UI message.
 private let createSurfaceJSON = """
-{"version":"v0.9","createSurface":{"surfaceId":"s1","catalogId":"basic","sendDataModel":false}}
+{"version":"v1.0","createSurface":{"surfaceId":"s1","catalogId":"basic","sendDataModel":false}}
 """
 
 // MARK: - A2UIStreamParserTests
@@ -204,7 +204,7 @@ struct A2UIStreamParserTests {
     @Test("Two A2UI messages back-to-back")
     func twoConsecutiveMessages() async {
         let updateJSON = """
-        {"version":"v0.9","updateDataModel":{"surfaceId":"s1","path":"/name","value":"Alice"}}
+        {"version":"v1.0","updateDataModel":{"surfaceId":"s1","path":"/name","value":"Alice"}}
         """
         let input    = createSurfaceJSON + "\n" + updateJSON
         let events   = await parse(input)
@@ -271,7 +271,7 @@ struct A2UIStreamParserTests {
     @Test("updateComponents message is parsed correctly")
     func updateComponents() async {
         let json = """
-        {"version":"v0.9","updateComponents":{"surfaceId":"s1","components":[{"id":"btn1","component":"Button","label":"Click me"}]}}
+        {"version":"v1.0","updateComponents":{"surfaceId":"s1","components":[{"id":"btn1","component":"Button","label":"Click me"}]}}
         """
         let events   = await parse(json)
         let messages = events.compactMap { if case .message(let m) = $0 { m } else { nil } }
@@ -290,7 +290,7 @@ struct A2UIStreamParserTests {
     @Test("deleteSurface message is parsed correctly")
     func deleteSurface() async {
         let json = """
-        {"version":"v0.9","deleteSurface":{"surfaceId":"s1"}}
+        {"version":"v1.0","deleteSurface":{"surfaceId":"s1"}}
         """
         let events   = await parse(json)
         let messages = events.compactMap { if case .message(let m) = $0 { m } else { nil } }
@@ -308,7 +308,7 @@ struct A2UIStreamParserTests {
     func validationErrorEmittedAsError() async {
         // surfaceId must be a String; passing a Number triggers A2uiValidationError
         let json = """
-        {"version":"v0.9","createSurface":{"surfaceId":123,"catalogId":"basic","sendDataModel":false}}
+        {"version":"v1.0","createSurface":{"surfaceId":123,"catalogId":"basic","sendDataModel":false}}
         """
         let events = await parse(json)
         let errors   = events.compactMap { if case .error(let e) = $0 { e } else { nil } }
@@ -321,7 +321,7 @@ struct A2UIStreamParserTests {
     func streamContinuesAfterError() async {
         // First message: invalid (surfaceId is a number)
         let badJSON  = """
-        {"version":"v0.9","createSurface":{"surfaceId":999,"catalogId":"basic","sendDataModel":false}}
+        {"version":"v1.0","createSurface":{"surfaceId":999,"catalogId":"basic","sendDataModel":false}}
         """
         // Second message: valid
         let goodJSON = createSurfaceJSON

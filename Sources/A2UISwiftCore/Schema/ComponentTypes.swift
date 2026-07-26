@@ -425,7 +425,7 @@ public struct IconProperties: Codable {
 }
 
 /// v1.0 Icon.name: either an enum string or `{"path":"M10 20..."}` for custom SVG.
-/// The `path` key replaces the v0.9 `svgPath` key. Both are accepted for backward compatibility.
+/// The `path` key is the v1.0 form (it replaced the removed v0.9 `svgPath` key).
 public enum IconNameValue: Codable {
     case standard(DynamicString)
     case customPath(String)
@@ -436,10 +436,9 @@ public enum IconNameValue: Codable {
         case .string(let s):
             self = .standard(.literal(s))
         case .dictionary(let dict):
-            // v1.0: `path` key; backward compat: also accept v0.9 `svgPath` key.
-            let pathKey = dict["path"]?.stringValue ?? dict["svgPath"]?.stringValue
-            if dict.count <= 2,
-               let pathStr = pathKey,
+            // v1.0: custom SVG is a single `{ "path": "..." }` object.
+            if dict.count == 1,
+               let pathStr = dict["path"]?.stringValue,
                Self.looksLikeSVGPath(pathStr) {
                 self = .customPath(pathStr)
             } else {

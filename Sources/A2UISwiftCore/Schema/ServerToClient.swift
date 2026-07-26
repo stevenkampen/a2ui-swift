@@ -46,9 +46,9 @@ public enum A2uiMessage: Codable, Sendable {
         var stringValue: String { rawValue }
     }
 
-    /// Accepted protocol version strings. v0.9 / v0.9.1 are backward-compatible
-    /// refinements; v1.0 is the current release candidate.
-    public static let acceptedVersions: Set<String> = ["v0.9", "v0.9.1", "v1.0"]
+    /// Accepted protocol version strings. This fork targets A2UI v1.0 only —
+    /// v0.9 / v0.9.1 messages are rejected (hard cut to v1.0).
+    public static let acceptedVersions: Set<String> = ["v1.0"]
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -58,7 +58,7 @@ public enum A2uiMessage: Codable, Sendable {
             throw DecodingError.dataCorruptedError(
                 forKey: .version,
                 in: container,
-                debugDescription: #"A2UI message version must be "v0.9", "v0.9.1", or "v1.0"."#
+                debugDescription: #"A2UI message version must be "v1.0"."#
             )
         }
 
@@ -131,8 +131,7 @@ public enum A2uiMessage: Codable, Sendable {
 public struct CreateSurfacePayload: Codable, Sendable {
     public var surfaceId: String
     public var catalogId: String
-    /// v1.0: replaces `theme`. Accepts both `surfaceProperties` (v1.0) and
-    /// `theme` (v0.9/v0.9.1) for backward compatibility, preferring `surfaceProperties`.
+    /// v1.0: per-catalog surface properties (replaces the removed v0.9 `theme`).
     public var surfaceProperties: AnyCodable?
     public var sendDataModel: Bool
     /// v1.0: optional initial component definitions included in the create payload.
@@ -157,16 +156,14 @@ public struct CreateSurfacePayload: Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case surfaceId, catalogId, surfaceProperties, theme, sendDataModel, components, dataModel
+        case surfaceId, catalogId, surfaceProperties, sendDataModel, components, dataModel
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         surfaceId = try container.decode(String.self, forKey: .surfaceId)
         catalogId = try container.decode(String.self, forKey: .catalogId)
-        // Accept both v1.0 `surfaceProperties` and v0.9 `theme` (prefer v1.0).
         surfaceProperties = try container.decodeIfPresent(AnyCodable.self, forKey: .surfaceProperties)
-            ?? container.decodeIfPresent(AnyCodable.self, forKey: .theme)
         sendDataModel = try container.decodeIfPresent(Bool.self, forKey: .sendDataModel) ?? false
         components = try container.decodeIfPresent([RawComponent].self, forKey: .components)
         dataModel = try container.decodeIfPresent(AnyCodable.self, forKey: .dataModel)
@@ -286,6 +283,13 @@ public struct ActionResponsePayload: Codable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         value = try container.decodeIfPresent(AnyCodable.self, forKey: .value)
         error = try container.decodeIfPresent(ActionResponseError.self, forKey: .error)
+        // v1.0 invariant: exactly one of `value` or `error` must be present.
+        guard (value == nil) != (error == nil) else {
+            throw DecodingError.dataCorrupted(.init(
+                codingPath: decoder.codingPath,
+                debugDescription: "actionResponse must contain exactly one of 'value' or 'error'."
+            ))
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
