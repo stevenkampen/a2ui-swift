@@ -201,4 +201,17 @@ struct ExpressionParserTests {
             try parser.parseExpression("add(a 10, b: 20)")
         }
     }
+
+    @Test("v1.0: @index parses as a system function call (reserved @ namespace)")
+    func parsesAtIndexSystemFunction() throws {
+        // Before the lexer accepted a leading '@', the scanner produced an empty
+        // token and `@index()` collapsed to .string("") — the function was
+        // unreachable. It must now parse as a call to "@index".
+        let result = try parser.parseExpression("@index()")
+        #expect(equalValues(result, .functionCall(FunctionCall(call: "@index", args: [:], returnType: .any))))
+
+        let withOffset = try parser.parseExpression("@index(offset: 1)")
+        #expect(equalValues(withOffset, .functionCall(
+            FunctionCall(call: "@index", args: ["offset": .number(1)], returnType: .any))))
+    }
 }

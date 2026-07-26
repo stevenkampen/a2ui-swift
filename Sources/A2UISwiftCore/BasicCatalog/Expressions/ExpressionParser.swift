@@ -168,6 +168,13 @@ public final class ExpressionParser {
 
     private func scanPathOrIdentifier(_ scanner: Scanner) -> String {
         let start = scanner.pos
+        // v1.0: the `@` namespace is reserved for system functions (e.g. `@index`).
+        // It is only valid as the leading character of an identifier; user paths and
+        // identifiers may not contain it. Consume a single leading `@` so system
+        // functions are reachable by the lexer.
+        if scanner.peek() == "@" {
+            scanner.advance()
+        }
         while !scanner.isAtEnd {
             let c = scanner.peek()
             if isAlnum(c) || c == "/" || c == "." || c == "_" || c == "-" {
