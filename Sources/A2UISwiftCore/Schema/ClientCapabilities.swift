@@ -52,7 +52,8 @@ public struct InlineCatalog: Codable {
     public let catalogId: String
     /// Map of component names to their JSON Schema definitions.
     public let components: [String: AnyCodable]?
-    public let functions: [FunctionDefinition]?
+    /// v1.0: `functions` is an object map keyed by function name (was an array in v0.9).
+    public let functions: [String: FunctionDefinition]?
     /// v1.0: replaces `theme`. Surface property schema definitions.
     public let surfaceProperties: [String: AnyCodable]?
     /// v1.0: Optional Markdown instructions for AI agents.
@@ -61,7 +62,7 @@ public struct InlineCatalog: Codable {
     public init(
         catalogId: String,
         components: [String: AnyCodable]? = nil,
-        functions: [FunctionDefinition]? = nil,
+        functions: [String: FunctionDefinition]? = nil,
         surfaceProperties: [String: AnyCodable]? = nil,
         instructions: String? = nil
     ) {

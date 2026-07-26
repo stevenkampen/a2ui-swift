@@ -50,6 +50,30 @@ struct CatalogTypesTests {
         #expect(catalog.functions["mockFunc"] != nil)
     }
 
+    /// v1.0: function metadata declares the `callableFrom` execution boundary.
+    @Test("callableFrom defaults to clientOnly; isRemotelyCallable honours metadata")
+    func functionMetadataBoundary() {
+        let noop: FunctionInvoker = { _, _, _ in .null }
+        let catalog = Catalog(
+            id: "boundary-catalog",
+            functions: ["local": noop, "remote": noop, "both": noop],
+            functionMetadata: [
+                "remote": FunctionMetadata(callableFrom: .remoteOnly),
+                "both": FunctionMetadata(callableFrom: .clientOrRemote),
+                // "local" intentionally has no metadata → defaults to clientOnly
+            ]
+        )
+
+        // Absent metadata → clientOnly, not remotely callable (safe default).
+        #expect(catalog.callableFrom("local") == .clientOnly)
+        #expect(catalog.isRemotelyCallable("local") == false)
+        // An unknown function is also clientOnly by default.
+        #expect(catalog.isRemotelyCallable("missing") == false)
+        // Explicitly declared boundaries are honoured.
+        #expect(catalog.isRemotelyCallable("remote") == true)
+        #expect(catalog.isRemotelyCallable("both") == true)
+    }
+
     /// Mirrors: it("throws A2uiExpressionError when function is not found", ...)
     @Test("throws A2uiExpressionError when function is not found")
     func throwsExpressionErrorWhenFunctionNotFound() throws {

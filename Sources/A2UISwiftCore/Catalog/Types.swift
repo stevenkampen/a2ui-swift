@@ -28,9 +28,31 @@ public final class Catalog {
     /// Named function implementations, keyed by function name.
     public let functions: [String: FunctionInvoker]
 
+    /// v1.0: Per-function metadata (`callableFrom`, `returnType`), keyed by function name.
+    /// The v1.0 catalog models `functions` as an object map of schema objects; this is the
+    /// runtime projection of the `callableFrom`/`returnType` fields the server needs the
+    /// client to honour. Functions without an entry default to `.clientOnly` — a server may
+    /// only invoke functions the catalog *explicitly* marks remote-callable.
+    public let functionMetadata: [String: FunctionMetadata]
+
     /// v1.0: Optional Markdown instructions for AI agents, replacing the external `rules.txt`.
     /// Mirrors WebCore `Catalog.instructions`.
     public let instructions: String?
+
+    /// v1.0: The execution boundary declared for `name`, or `.clientOnly` when the catalog
+    /// declares no metadata for it (the safe default for `callFunction` enforcement).
+    public func callableFrom(_ name: String) -> CallableFrom {
+        functionMetadata[name]?.callableFrom ?? .clientOnly
+    }
+
+    /// v1.0: Whether the server may invoke `name` via a `callFunction` message.
+    /// True only for functions explicitly marked `.remoteOnly` or `.clientOrRemote`.
+    public func isRemotelyCallable(_ name: String) -> Bool {
+        switch callableFrom(name) {
+        case .remoteOnly, .clientOrRemote: return true
+        case .clientOnly: return false
+        }
+    }
 
     /// A ready-to-use FunctionInvoker that delegates to this catalog's registered functions.
     /// Mirrors WebCore `Catalog.invoker`.
@@ -48,11 +70,13 @@ public final class Catalog {
         id: String,
         componentNames: Set<String> = [],
         functions: [String: FunctionInvoker] = [:],
+        functionMetadata: [String: FunctionMetadata] = [:],
         instructions: String? = nil
     ) {
         self.id = id
         self.componentNames = componentNames
         self.functions = functions
+        self.functionMetadata = functionMetadata
         self.instructions = instructions
     }
 }
@@ -68,4 +92,20 @@ public enum CallableFrom: String, Codable, Sendable {
     case remoteOnly
     /// The function can be called from either client or server.
     case clientOrRemote
+}
+
+// MARK: - FunctionMetadata (v1.0)
+
+/// v1.0: Runtime metadata for a catalog function — the `callableFrom` execution
+/// boundary and declared `returnType` from the catalog's `functions` object map.
+public struct FunctionMetadata: Sendable {
+    /// Where this function may be invoked from. Defaults to `.clientOnly`.
+    public let callableFrom: CallableFrom
+    /// The declared return type, if the catalog specifies one.
+    public let returnType: FunctionCallReturnType?
+
+    public init(callableFrom: CallableFrom = .clientOnly, returnType: FunctionCallReturnType? = nil) {
+        self.callableFrom = callableFrom
+        self.returnType = returnType
+    }
 }
