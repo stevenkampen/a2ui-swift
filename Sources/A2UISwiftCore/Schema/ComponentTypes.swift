@@ -561,12 +561,45 @@ public struct SliderProperties: Codable {
 
 public struct DateTimeInputProperties: Codable {
     public var value: DynamicString
-    public var enableDate: Bool?
-    public var enableTime: Bool?
+    public var enableDate: Bool
+    public var enableTime: Bool
     public var min: DynamicString?
     public var max: DynamicString?
     public var label: DynamicString?
     public var checks: [CheckRule]?
+
+    enum CodingKeys: String, CodingKey {
+        case value, enableDate, enableTime, min, max, label, checks
+    }
+
+    public init(
+        value: DynamicString,
+        enableDate: Bool = false,
+        enableTime: Bool = false,
+        min: DynamicString? = nil,
+        max: DynamicString? = nil,
+        label: DynamicString? = nil,
+        checks: [CheckRule]? = nil
+    ) {
+        self.value = value
+        self.enableDate = enableDate
+        self.enableTime = enableTime
+        self.min = min
+        self.max = max
+        self.label = label
+        self.checks = checks
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.value = try container.decode(DynamicString.self, forKey: .value)
+        self.enableDate = try container.decodeIfPresent(Bool.self, forKey: .enableDate) ?? false
+        self.enableTime = try container.decodeIfPresent(Bool.self, forKey: .enableTime) ?? false
+        self.min = try container.decodeIfPresent(DynamicString.self, forKey: .min)
+        self.max = try container.decodeIfPresent(DynamicString.self, forKey: .max)
+        self.label = try container.decodeIfPresent(DynamicString.self, forKey: .label)
+        self.checks = try container.decodeIfPresent([CheckRule].self, forKey: .checks)
+    }
 }
 
 public struct ChoicePickerOption: Codable {
@@ -579,8 +612,40 @@ public struct ChoicePickerProperties: Codable {
     public var options: [ChoicePickerOption]
     public var value: DynamicStringList?
     public var displayStyle: ChoicePickerDisplayStyle?
-    /// Spec (basic_catalog.json:619-624): default `mutuallyExclusive` when absent.
-    public var variant: ChoicePickerVariant?
+    public var variant: ChoicePickerVariant
     public var filterable: Bool?
     public var checks: [CheckRule]?
+
+    enum CodingKeys: String, CodingKey {
+        case label, options, value, displayStyle, variant, filterable, checks
+    }
+
+    public init(
+        label: DynamicString? = nil,
+        options: [ChoicePickerOption],
+        value: DynamicStringList? = nil,
+        displayStyle: ChoicePickerDisplayStyle? = nil,
+        variant: ChoicePickerVariant = .mutuallyExclusive,
+        filterable: Bool? = nil,
+        checks: [CheckRule]? = nil
+    ) {
+        self.label = label
+        self.options = options
+        self.value = value
+        self.displayStyle = displayStyle
+        self.variant = variant
+        self.filterable = filterable
+        self.checks = checks
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.label = try container.decodeIfPresent(DynamicString.self, forKey: .label)
+        self.options = try container.decode([ChoicePickerOption].self, forKey: .options)
+        self.value = try container.decodeIfPresent(DynamicStringList.self, forKey: .value)
+        self.displayStyle = try container.decodeIfPresent(ChoicePickerDisplayStyle.self, forKey: .displayStyle)
+        self.variant = try container.decodeIfPresent(ChoicePickerVariant.self, forKey: .variant) ?? .mutuallyExclusive
+        self.filterable = try container.decodeIfPresent(Bool.self, forKey: .filterable)
+        self.checks = try container.decodeIfPresent([CheckRule].self, forKey: .checks)
+    }
 }

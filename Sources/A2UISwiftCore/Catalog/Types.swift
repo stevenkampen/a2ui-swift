@@ -13,8 +13,34 @@
 // limitations under the License.
 
 import Foundation
+import JSONSchema
 
 // MARK: - Catalog
+
+/// A function schema definition stored by a catalog before it is converted to
+/// the wire-format `FunctionDefinition` used by client capabilities.
+public struct CatalogFunctionApi {
+    public let name: String
+    public let description: String?
+    public let parameters: Schema
+    public let returnType: FunctionCallReturnType
+    /// v1.0: the execution boundary emitted into the generated `FunctionDefinition`.
+    public let callableFrom: CallableFrom?
+
+    public init(
+        name: String,
+        description: String? = nil,
+        parameters: Schema,
+        returnType: FunctionCallReturnType,
+        callableFrom: CallableFrom? = nil
+    ) {
+        self.name = name
+        self.description = description
+        self.parameters = parameters
+        self.returnType = returnType
+        self.callableFrom = callableFrom
+    }
+}
 
 /// A collection of available component type names and optional function implementations.
 /// Mirrors WebCore `Catalog` in catalog/types.ts.
@@ -25,6 +51,9 @@ public final class Catalog {
     /// The set of known component type names (e.g. ["Button", "Text"]).
     public let componentNames: Set<String>
 
+    /// JSON Schemas for component properties, keyed by component name.
+    public let componentSchemas: [String: Schema]
+
     /// Named function implementations, keyed by function name.
     public let functions: [String: FunctionInvoker]
 
@@ -34,6 +63,13 @@ public final class Catalog {
     /// client to honour. Functions without an entry default to `.clientOnly` — a server may
     /// only invoke functions the catalog *explicitly* marks remote-callable.
     public let functionMetadata: [String: FunctionMetadata]
+
+    /// Function schemas and return-type metadata used for inline catalog generation.
+    public let functionApis: [CatalogFunctionApi]
+
+    /// v1.0: JSON Schema for the catalog's `surfaceProperties` (replaces the v0.9
+    /// `themeSchema`), used for inline catalog generation.
+    public let surfacePropertiesSchema: Schema?
 
     /// v1.0: Optional Markdown instructions for AI agents, replacing the external `rules.txt`.
     /// Mirrors WebCore `Catalog.instructions`.
@@ -69,14 +105,20 @@ public final class Catalog {
     public init(
         id: String,
         componentNames: Set<String> = [],
+        componentSchemas: [String: Schema] = [:],
         functions: [String: FunctionInvoker] = [:],
         functionMetadata: [String: FunctionMetadata] = [:],
+        functionApis: [CatalogFunctionApi] = [],
+        surfacePropertiesSchema: Schema? = nil,
         instructions: String? = nil
     ) {
         self.id = id
-        self.componentNames = componentNames
+        self.componentNames = componentNames.union(componentSchemas.keys)
+        self.componentSchemas = componentSchemas
         self.functions = functions
         self.functionMetadata = functionMetadata
+        self.functionApis = functionApis
+        self.surfacePropertiesSchema = surfacePropertiesSchema
         self.instructions = instructions
     }
 }

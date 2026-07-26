@@ -54,9 +54,18 @@ let package = Package(
     dependencies: [
         // Upstream SwiftPM manifest is named `FoundationICU`; SPM package id from this URL is `swift-foundation-icu`.
         // Exported library product is `_FoundationICU` only.
+        //
+        // Pin to the release matching the Swift toolchain. Upstream #74 switched this to
+        // `.upToNextMajor(from: "0.0.10")`, which resolves to an ICU build that mismatches
+        // the Swift 6.3.x toolchain and aborts (SIGABRT) inside the ICU-backed plural rules.
+        // The branch pin matches the toolchain's own FoundationICU.
         .package(
             url: "https://github.com/swiftlang/swift-foundation-icu.git",
             revision: "swift-6.3.1-RELEASE"
+        ),
+        .package(
+            url: "https://github.com/ajevans99/swift-json-schema.git",
+            .upToNextMinor(from: "0.13.1")
         ),
     ],
     targets: [
@@ -72,6 +81,8 @@ let package = Package(
             name: "A2UISwiftCore",
             dependencies: [
                 .product(name: "_FoundationICU", package: "swift-foundation-icu"),
+                .product(name: "JSONSchema", package: "swift-json-schema"),
+                .product(name: "OrderedJSON", package: "swift-json-schema"),
             ],
             path: "Sources/A2UISwiftCore"
         ),
@@ -114,7 +125,10 @@ let package = Package(
         ),
         .testTarget(
             name: "A2UISwiftCoreTests",
-            dependencies: ["A2UISwiftCore"],
+            dependencies: [
+                "A2UISwiftCore",
+                .product(name: "JSONSchemaBuilder", package: "swift-json-schema"),
+            ],
             path: "Tests/A2UISwiftCoreTests"
         ),
         .testTarget(
