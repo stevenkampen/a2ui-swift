@@ -20,14 +20,21 @@ import Foundation
 public final class SurfaceGroupModel {
 
     private var surfaces: [String: SurfaceModel] = [:]
-    /// Tracks per-surface action subscriptions so we can unsubscribe on deletion.
-    private var surfaceSubscriptions: [String: Subscription] = [:]
+    /// Tracks per-surface subscriptions (action + error) so we can unsubscribe on deletion.
+    private var surfaceSubscriptions: [String: [Subscription]] = [:]
+    /// v1.0: correlates a pending `actionId` (from an action with `wantResponse`)
+    /// to the surface that issued it, so an `actionResponse` routes back to exactly
+    /// that surface instead of being broadcast.
+    private var pendingActionSurface: [String: String] = [:]
 
     private let _onSurfaceCreated = EventEmitter<SurfaceModel>()
     private let _onSurfaceDeleted = EventEmitter<String>()
     private let _onAction = EventEmitter<A2uiClientAction>()
     /// v1.0: fires when a `functionResponse` needs to be sent to the server.
     private let _onFunctionResponse = EventEmitter<A2uiFunctionResponse>()
+    /// v1.0: fires when a client `error` needs to be sent to the server — aggregated
+    /// from every surface plus standalone function-call errors.
+    private let _onError = EventEmitter<A2uiClientError>()
 
     /// Fires when a new surface is added.
     /// Mirrors WebCore `onSurfaceCreated: EventSource<SurfaceModel>`.
@@ -44,6 +51,10 @@ public final class SurfaceGroupModel {
     /// v1.0: fires when a function response needs to be sent to the server.
     public var onFunctionResponse: some EventSource<A2uiFunctionResponse> { _onFunctionResponse }
 
+    /// v1.0: fires when a client error (surface validation error or function-call
+    /// error) needs to be sent to the server.
+    public var onError: some EventSource<A2uiClientError> { _onError }
+
     public init() {}
 
     /// Adds a surface to the group.
@@ -56,23 +67,34 @@ public final class SurfaceGroupModel {
 
         surfaces[surface.id] = surface
 
-        // Subscribe to surface actions and propagate; store subscription for cleanup
-        let sub = surface.onAction.subscribe { [weak self] action in
-            self?._onAction.emit(action)
+        // Subscribe to surface actions and propagate; record pending actionIds so a
+        // later `actionResponse` can be routed back to this surface.
+        let actionSub = surface.onAction.subscribe { [weak self] action in
+            guard let self else { return }
+            if action.wantResponse, let actionId = action.actionId {
+                self.pendingActionSurface[actionId] = action.surfaceId
+            }
+            self._onAction.emit(action)
         }
-        surfaceSubscriptions[surface.id] = sub
+        // Propagate surface errors to the group-level error stream for transport.
+        let errorSub = surface.onError.subscribe { [weak self] error in
+            self?._onError.emit(error)
+        }
+        surfaceSubscriptions[surface.id] = [actionSub, errorSub]
 
         _onSurfaceCreated.emit(surface)
     }
 
     /// Removes a surface from the group by its ID.
-    /// Unsubscribes from the surface's action emitter, then disposes of the surface.
+    /// Unsubscribes from the surface's emitters, then disposes of the surface.
     public func deleteSurface(_ id: String) {
         guard let surface = surfaces[id] else { return }
 
-        // Unsubscribe before dispose so stale actions don't propagate
-        surfaceSubscriptions[id]?.unsubscribe()
+        // Unsubscribe before dispose so stale events don't propagate
+        surfaceSubscriptions[id]?.forEach { $0.unsubscribe() }
         surfaceSubscriptions.removeValue(forKey: id)
+        // Drop any pending action correlations for this surface.
+        pendingActionSurface = pendingActionSurface.filter { $0.value != id }
 
         surfaces.removeValue(forKey: id)
         surface.dispose()
@@ -95,14 +117,35 @@ public final class SurfaceGroupModel {
         _onFunctionResponse.emit(response)
     }
 
+    /// v1.0: Emits a standalone client error (e.g. a function-call error not tied
+    /// to a surface). Surface-scoped errors reach `onError` via each surface.
+    internal func emitError(_ error: A2uiClientError) {
+        _onError.emit(error)
+    }
+
+    /// v1.0: Routes an `actionResponse` to the surface that issued the originating
+    /// action (matched by `actionId`). Returns `true` if a matching pending action
+    /// was found and delivered. Unmatched responses are dropped (not broadcast).
+    @discardableResult
+    internal func routeActionResponse(_ payload: ActionResponsePayload) -> Bool {
+        guard let surfaceId = pendingActionSurface.removeValue(forKey: payload.actionId),
+              let surface = surfaces[surfaceId] else {
+            return false
+        }
+        surface.deliverActionResponse(payload)
+        return true
+    }
+
     /// Disposes of the group and all its surfaces.
     public func dispose() {
         for id in Array(surfaces.keys) {
             deleteSurface(id)
         }
+        pendingActionSurface.removeAll()
         _onSurfaceCreated.dispose()
         _onSurfaceDeleted.dispose()
         _onAction.dispose()
         _onFunctionResponse.dispose()
+        _onError.dispose()
     }
 }

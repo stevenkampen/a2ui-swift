@@ -55,6 +55,27 @@ public final class MessageProcessor {
         model.onSurfaceDeleted.subscribe(handler)
     }
 
+    /// Subscribes to actions dispatched from any surface — attach these to your
+    /// transport as outgoing `A2uiClientMessage.action`.
+    @discardableResult
+    public func onAction(_ handler: @escaping (A2uiClientAction) -> Void) -> Subscription {
+        model.onAction.subscribe(handler)
+    }
+
+    /// v1.0: Subscribes to `functionResponse`s produced by server-initiated
+    /// `callFunction`s — send these back as `A2uiClientMessage.functionResponse`.
+    @discardableResult
+    public func onFunctionResponse(_ handler: @escaping (A2uiFunctionResponse) -> Void) -> Subscription {
+        model.onFunctionResponse.subscribe(handler)
+    }
+
+    /// v1.0: Subscribes to client errors (surface validation + function-call errors)
+    /// — send these as `A2uiClientMessage.error`.
+    @discardableResult
+    public func onError(_ handler: @escaping (A2uiClientError) -> Void) -> Subscription {
+        model.onError.subscribe(handler)
+    }
+
     // MARK: - Client Data Model
 
     /// Returns the aggregated data model for all surfaces with `sendDataModel == true`.
@@ -227,65 +248,69 @@ public final class MessageProcessor {
     private func processCallFunction(_ payload: CallFunctionPayload) throws {
         let functionName = payload.call.call
 
-        // Find the catalog that owns this function. Use the first loaded catalog that has it.
-        guard let catalog = catalogs.first(where: { $0.functions[functionName] != nil }) else {
-            // Emit error via first surface, or as a stand-alone function error.
-            if let surface = model.surfacesMap.values.first {
-                surface.dispatchError(
-                    code: "INVALID_FUNCTION_CALL",
-                    message: "Function '\(functionName)' not found in any loaded catalog.",
-                    details: ["functionCallId": .string(payload.functionCallId)]
-                )
-            }
+        // Find the catalog that declares this function.
+        guard let catalog = catalogs.first(where: { $0.functions[functionName] != nil }),
+              let fn = catalog.functions[functionName] else {
+            // Unknown function → INVALID_FUNCTION_CALL. Not tied to a surface, so the
+            // error carries `functionCallId` (surfaceId XOR functionCallId).
+            model.emitError(A2uiClientError(
+                code: "INVALID_FUNCTION_CALL",
+                message: "Function '\(functionName)' not found in any loaded catalog.",
+                functionCallId: payload.functionCallId
+            ))
             return
         }
 
-        // Use the first available surface to build a DataContext.
-        // Functions called remotely have no inherent surface binding; the first
-        // surface's context is used as a best-effort execution environment.
-        let surface = model.surfacesMap.values.first
-        let context = surface.map { DataContext(surface: $0, path: "/") }
+        // v1.0 execution-boundary enforcement: a server may only invoke functions the
+        // catalog explicitly marks remote-callable (`remoteOnly` / `clientOrRemote`).
+        guard catalog.isRemotelyCallable(functionName) else {
+            model.emitError(A2uiClientError(
+                code: "INVALID_FUNCTION_CALL",
+                message: "Function '\(functionName)' is not callable from the server "
+                    + "(callableFrom: \(catalog.callableFrom(functionName).rawValue)).",
+                functionCallId: payload.functionCallId
+            ))
+            return
+        }
 
-        let result: AnyCodable?
-        do {
-            if let context = context, let fn = catalog.functions[functionName] {
-                result = try fn(functionName, payload.call.args, context)
-            } else {
-                throw A2uiExpressionError("No DataContext available for remote function call", expression: functionName)
-            }
-        } catch {
-            surface?.dispatchError(
+        // Remote calls have no inherent surface binding; the first surface's context is
+        // used as a best-effort execution environment when one exists.
+        guard let surface = model.surfacesMap.values.first else {
+            model.emitError(A2uiClientError(
                 code: "FUNCTION_EXECUTION_ERROR",
-                message: "Error executing function '\(functionName)': \(error.localizedDescription)",
-                details: ["functionCallId": .string(payload.functionCallId)]
-            )
+                message: "No surface available to execute remote function '\(functionName)'.",
+                functionCallId: payload.functionCallId
+            ))
+            return
+        }
+        let context = DataContext(surface: surface, path: "/")
+
+        do {
+            let result = try fn(functionName, payload.call.args, context)
             if payload.wantResponse {
                 model.emitFunctionResponse(A2uiFunctionResponse(
                     functionCallId: payload.functionCallId,
                     call: functionName,
-                    value: .string(error.localizedDescription)
+                    value: result ?? .null
                 ))
             }
-            return
-        }
-
-        if payload.wantResponse {
-            model.emitFunctionResponse(A2uiFunctionResponse(
-                functionCallId: payload.functionCallId,
-                call: functionName,
-                value: result ?? .null
+        } catch {
+            // Execution failure is reported as a client `error`, never as a
+            // "successful" functionResponse carrying the error text.
+            model.emitError(A2uiClientError(
+                code: "FUNCTION_EXECUTION_ERROR",
+                message: "Error executing function '\(functionName)': \(error.localizedDescription)",
+                functionCallId: payload.functionCallId
             ))
         }
     }
 
-    /// v1.0: Routes an `actionResponse` to the surface that originated the action.
-    /// The surface is looked up via the `actionId` prefix (surfaceId is embedded
-    /// in the action when dispatched). Since the spec doesn't include surfaceId in
-    /// `actionResponse`, we route to the surface that has a matching pending action.
+    /// v1.0: Routes an `actionResponse` to the surface that issued the originating
+    /// action, matched by `actionId` via the group's pending-action registry.
+    /// Unmatched responses are dropped (not broadcast).
     private func processActionResponse(_ payload: ActionResponsePayload) {
-        // Route the response to all surfaces; each surface ignores actionIds not in its queue.
-        for surface in model.surfacesMap.values {
-            surface.deliverActionResponse(payload)
+        if !model.routeActionResponse(payload) {
+            NSLog("[A2UI] Dropping actionResponse for unknown actionId '\(payload.actionId)'.")
         }
     }
 }

@@ -107,6 +107,10 @@ public final class SurfaceModel: Identifiable {
         actionId: String? = nil
     ) {
         guard !disposed else { return }
+        // v1.0 invariant: `actionId` is present iff `wantResponse` is true. Normalise so
+        // an emitted action always satisfies it — mint an id when a response is wanted but
+        // none was supplied, and drop any stray id when no response is wanted.
+        let normalizedActionId = wantResponse ? (actionId ?? UUID().uuidString) : nil
         let action = A2uiClientAction(
             name: name,
             surfaceId: id,
@@ -114,7 +118,7 @@ public final class SurfaceModel: Identifiable {
             timestamp: ISO8601DateFormatter().string(from: Date()),
             context: context,
             wantResponse: wantResponse,
-            actionId: actionId
+            actionId: normalizedActionId
         )
         _onAction.emit(action)
     }
